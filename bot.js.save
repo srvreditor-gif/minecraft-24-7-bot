@@ -1,0 +1,123 @@
+// bot.js
+
+// استخدام متغيرات البيئة للحفاظ على سرية المعلومات
+const {
+    TELEGRAM_BOT_TOKEN,
+    TELEGRAM_CHAT_ID,
+    MINECRAFT_IP,
+    MINECRAFT_PORT,
+    MINECRAFT_USERNAME
+} = process.env;
+
+// التأكد من وجود التوكن
+if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID || !MINECRAFT_IP) {
+    console.error("يرجى التأكد من إعداد جميع متغيرات البيئة الضرورية.");
+    process.exit(1);
+}
+
+// استيراد المكتبات
+const mineflayer = require('mineflayer');
+const TelegramBot = require('node-telegram-bot-api');
+
+// تهيئة بوت التليجرام
+const botTelegram = new TelegramBot(TELEGRAM_BOT_TOKEN, {polling: true});
+let botMinecraft = null; // سيتم تعيينه عند الاتصال
+
+// إرسال رسالة إلى التليجرام (للتأكد من أن الرسالة موجهة إليك فقط)
+function sendMessage(message) {
+    botTelegram.sendMessage(TELEGRAM_CHAT_ID, message);
+}
+
+// ---------------------------------------------
+// وظائف بوت ماين كرافت
+// ---------------------------------------------
+
+function createMinecraftBot() {
+    sendMessage("جارٍ الاتصال بسيرفر ماين كرافت...");
+    
+    // إعدادات الاتصال
+    botMinecraft = mineflayer.createBot({
+        host: MINECRAFT_IP,
+        port: parseInt(MINECRAFT_PORT || '25565'),
+        username: MINECRAFT_USERNAME || 'PowerBot',
+        version: false // استخدم false للسماح بالاتصال بأي إصدار
+    });
+
+    // أحداث الاتصال الناجح
+    botMinecraft.on('spawn', () => {
+        sendMessage(`✅ البوت (Username: ${botMinecraft.username}) دخل السيرفر بنجاح!`);
+    });
+
+    // أحداث فصل الاتصال
+    botMinecraft.on('end', (reason) => {
+        sendMessage(`❌ تم فصل البوت. السبب: ${reason}`);
+        botMinecraft = null;
+    });
+
+    // أحداث الأخطاء
+    botMinecraft.on('error', (err) => {
+        sendMessage(`🚨 حدث خطأ: ${err.message}`);
+    });
+}
+
+function disconnectMinecraftBot() {
+    if (botMinecraft) {
+        botMinecraft.quit();
+        botMinecraft = null;
+        sendMessage("🛑 تم فصل البوت عن السيرفر بنجاح.");
+    } else {
+        sendMessage("🚫 البوت غير متصل حالياً.");
+    }
+}
+
+// ---------------------------------------------
+// أوامر التليجرام
+// ---------------------------------------------
+
+// تحديد الأوامر المسموح بها في المحادثة الخاصة بك
+botTelegram.on('message', (msg) => {
+    const chatId = msg.chat.id;
+
+    // رفض أي محادثة ليست من معرف المحادثة الخاص بك
+    if (String(chatId) !== TELEGRAM_CHAT_ID) {
+        botTelegram.sendMessage(chatId, "أنا بوت خاص ولا أستجيب إلا للمالك.");
+        return;
+    }
+
+    const text = msg.text;
+
+    if (text === '/connect') {
+        if (!botMinecraft) {
+            createMinecraftBot();
+        } else {
+            sendMessage("⚠️ البوت متصل بالفعل.");
+        }
+    } else if (text === '/disconnect') {
+        disconnectMinecraftBot();
+    } else if (text === '/status') {
+        if (botMinecraft) {
+            sendMessage(`🟢 الحالة: متصل بسيرفر ${MINECRAFT_IP}.`);
+        } else {
+            sendMessage("🔴 الحالة: غير متصل.");
+        }
+    } else {
+        // إذا كان البوت متصلاً، أرسل الرسالة كأمر إلى السيرفر
+        if (botMinecraft) {
+            botMinecraft.chat(text);
+        }
+    }
+});
+
+sendMessage("🤖 بوت التليجرام جاهز! يمكنك استخدام الأوامر التالية:");
+sendMessage("/connect - للاتصال بالسيرفر\n/disconnect - لقطع الاتصال\n/status - لمعرفة حالة البوت");
+
+// منع البوت من الإغلاق في Railway
+process.on('SIGINT', () => {
+    console.log("تم تلقي إشارة إيقاف، جاري قطع الاتصال.");
+    if (botMinecraft) {
+        botMinecraft.quit();
+    }
+    process.exit();
+});
+
+
